@@ -1,11 +1,16 @@
 # Disposable local NixOS test guests only; no cluster or production connections.
-{ pkgs }:
+{ pkgs, cloudSettings }:
 pkgs.testers.runNixOSTest {
   name = "kubevirt-guest-generation-runtime";
   nodes.guest = { lib, pkgs, ... }: {
     imports = [ ../modules/base.nix ];
     kubevirtGuest.serviceId = "foundation";
     services.cloud-init.enable = lib.mkForce false;
+    environment.systemPackages = [ pkgs.cloud-init ];
+    environment.etc."cloud/cloud.cfg".source =
+      (pkgs.formats.yaml { }).generate "guest-cloud.cfg"
+        cloudSettings;
+    environment.etc."cloud/cloud.cfg.d/00-network.cfg".text = "network: {config: disabled}\n";
     virtualisation = {
       memorySize = 1536;
       writableStore = true;
@@ -27,6 +32,19 @@ pkgs.testers.runNixOSTest {
   testScript = ''
     guest.start()
     guest.wait_for_unit("multi-user.target")
+    with subtest("NoCloud reseeding preserves NixOS-owned SSH host keys"):
+        guest.wait_for_unit("sshd.service")
+        fingerprint = guest.succeed("ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub")
+        guest.succeed("mkdir -p /var/lib/cloud/seed/nocloud")
+        guest.succeed("printf '#cloud-config\\nusers: [guest-admin]\\n' > /var/lib/cloud/seed/nocloud/user-data")
+        for instance in ["fixture-one", "fixture-two"]:
+            guest.succeed("cloud-init clean --logs")
+            guest.succeed(f"printf 'instance-id: {instance}\\nlocal-hostname: guest\\n' > /var/lib/cloud/seed/nocloud/meta-data")
+            guest.succeed("cloud-init init --local", timeout=60)
+            guest.succeed("cloud-init init", timeout=60)
+            guest.succeed("cloud-init modules --mode=config", timeout=60)
+            guest.succeed("test -e /var/lib/cloud/instance/sem/config_ssh")
+            assert guest.succeed("ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub") == fingerprint
     original = guest.succeed("readlink -f /run/current-system").strip()
     candidate = guest.succeed(f"readlink -f {original}/specialisation/candidate").strip()
     hanging = guest.succeed(f"readlink -f {original}/specialisation/hanging").strip()
