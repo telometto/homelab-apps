@@ -1,0 +1,45 @@
+name: NixOS guests
+on:
+  pull_request:
+    paths:
+      - guests/nixos/**
+      - .github/workflows/nixos-guests.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: cachix/install-nix-action@v32.1.0
+      - name: Check guest profiles and retained-root update failures
+        run: nix-build guests/nixos -A checks.contract --no-out-link
+      - name: Build the minimal guest generation
+        run: nix-build guests/nixos -A generations.foundation --no-out-link
+      - name: Exercise updates and interrupted recovery in a disposable guest
+        run: nix-build guests/nixos -A checks.runtime --no-out-link
+  image:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: cachix/install-nix-action@v32.1.0
+      - name: Build a standalone qcow2 and container disk without publication
+        run: |
+          test -r /dev/kvm
+          nix-build guests/nixos -A images.foundation -o image
+          nix-build guests/nixos -A containerDisks.foundation -o container-disk
+          python3 guests/nixos/tests/check_container.py container-disk
+          mkdir artifacts
+          cp -L image/nixos.qcow2 artifacts/foundation.qcow2
+          cp -L container-disk artifacts/foundation-container-disk.tar.gz
+          cd artifacts
+          sha256sum ./* > SHA256SUMS
+      - uses: actions/upload-artifact@v7.0.0
+        with:
+          name: nixos-foundation-${{ github.sha }}
+          path: artifacts/
+          retention-days: 7

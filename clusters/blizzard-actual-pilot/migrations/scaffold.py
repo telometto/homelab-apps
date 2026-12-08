@@ -29,10 +29,7 @@ IDS = frozenset(
         "wireguard",
     }
 )
-IMAGE = (
-    "docker://quay.io/containerdisks/debian@sha256:"
-    "90b09aed0bbca79adf4ebb2445b548332dee59a600de20038639747526a44ba7"
-)
+IMAGE = None  # No reviewed NixOS image has been published.
 EXCLUSIONS = [
     "0.0.0.0/8",
     "10.0.0.0/8",
@@ -83,7 +80,9 @@ def catalog():
     if (
         type(data.get("schemaVersion")) is not int
         or data["schemaVersion"] != 1
-        or data.get("rootImage") != IMAGE
+        or data.get("rootImage") is not IMAGE
+        or data.get("guestOS") != "nixos"
+        or data.get("imageStatus") != "unpublished"
     ):
         raise ValueError("unsupported catalog or unreviewed root image")
     services = data.get("services", [])
@@ -173,11 +172,7 @@ def render(service_id):
                 name,
                 namespace,
                 spec={
-                    "source": {
-                        "registry": {"url": data["rootImage"], "pullMethod": "node"}
-                    }
-                    if disk == "root"
-                    else {"blank": {}},
+                    "source": {"blank": {}},
                     "pvc": {
                         "storageClassName": storage_class,
                         "volumeName": name,
@@ -341,7 +336,7 @@ def render(service_id):
                         },
                     ],
                     "readinessProbe": {
-                        "exec": {"command": ["/usr/bin/false"]},
+                        "exec": {"command": ["/run/current-system/sw/bin/false"]},
                         "initialDelaySeconds": 15,
                         "periodSeconds": 10,
                     },
@@ -362,42 +357,21 @@ def render(service_id):
         },
     )
     templates = MIGRATIONS / "templates"
-    guest_files = {
-        "/etc/systemd/network/05-groundwork.network": (
-            templates / "05-groundwork.network"
-        ).read_text(),
-        "/etc/cloud/cloud.cfg.d/99-groundwork-network.cfg": "network: {config: disabled}\n",
-        "/usr/local/lib/kubevirt-groundwork/loader.py": (
-            templates / "loader.py"
-        ).read_text(),
-        "/etc/systemd/system/kubevirt-groundwork.service": (
-            templates / "kubevirt-groundwork.service"
-        )
-        .read_text()
-        .replace("@SERVICE@", service_id),
-        "/etc/systemd/system/run-kubevirt\\x2dgroundwork\\x2dconfig.mount": (
-            templates / "config.mount"
-        )
-        .read_text()
-        .replace("@SERIAL@", serial(service_id, "config")),
-    }
+    # NixOS packages, DHCP, loader and units are baked into its generation.
+    # NoCloud only provisions a separately reviewed public administration key.
     seed = {
         "disable_root": True,
         "ssh_pwauth": False,
-        "users": ["default"],
-        "write_files": [
-            {"path": name, "permissions": "0644", "content": content}
-            for name, content in guest_files.items()
-        ],
-        "runcmd": [
-            ["systemctl", "daemon-reload"],
-            ["systemctl", "enable", "--now", "systemd-networkd.service"],
-            ["systemctl", "enable", "kubevirt-groundwork.service"],
-            ["systemctl", "start", "--no-block", "kubevirt-groundwork.service"],
+        "users": [
+            {"name": "guest-admin", "lock_passwd": True, "ssh_authorized_keys": []}
         ],
     }
     plan = {
         "schemaVersion": 1,
+        "guestOS": "nixos",
+        "imageReady": False,
+        "imageStatus": "unpublished",
+        "rootImage": None,
         "serviceId": service_id,
         "runtimeReady": False,
         "status": "unimplemented-groundwork",
@@ -455,7 +429,7 @@ def render(service_id):
         "app/networkpolicy.yaml": _yaml(ingress),
         "app/plan.json": json.dumps(plan, indent=2) + "\n",
         "app/runtime.sh": (templates / "runtime.sh").read_text(),
-        "app/loader.py": guest_files["/usr/local/lib/kubevirt-groundwork/loader.py"],
+        "app/loader.py": (templates / "loader.py").read_text(),
         "app/user-data.yaml": "#cloud-config\n" + _yaml(seed),
         "README.md": f"""# {service_id} migration groundwork
 
@@ -475,9 +449,14 @@ preview. No guest application, legacy disk, external share or host device is
 installed or attached here. Fresh blank disks mirror declared budgets, not
 measured use. Backups remain deferred to the later rsync.net design.
 
-Config changes are read on the next reviewed Git stop/start of the retained
-root. The first-boot seed installs only the loader, stable NIC profile and units;
-future loader/seed changes require an explicit retained-root upgrade design.
+The guest OS is NixOS. No NixOS image is published or pinned yet; the root
+DataVolume is deliberately blank, `imageReady` is false, and this VM cannot
+boot an application. Keep both layers suspended and the VM halted. Never use
+a Debian fallback or make up an image digest. Build the owned generation via
+`guests/nixos` and review/pin its published container disk before live testing.
+NoCloud carries only public-key administration input; software, networking
+and units belong to the NixOS generation. Retained-root changes use the staged
+generation update/confirmation/rollback workflow in `guests/nixos/README.md`.
 Native TCP port-forward cannot forward the WireGuard UDP port; any UDP test
 transport and gateway/leak acceptance must be reviewed separately.
 """,
