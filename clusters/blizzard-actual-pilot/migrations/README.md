@@ -42,11 +42,12 @@ Every populated slot contains real resources, still deliberately inert:
 
 - A namespace, static Retain storage class, prebound Retain local PVs and CDI
   DataVolumes under `/flash/enc/vms/kubevirt-pilot/SERVICE-preview/DISK`. The 20 GiB
-  root uses the already pinned Debian registry image with CDI node pulling. All
-  catalog state volumes are fresh and blank. They do not import legacy images,
+  root is deliberately blank until a reviewed NixOS container disk is published
+  and pinned. `imageReady: false` and `imageStatus: unpublished` explicitly block
+  boot; there is no Debian fallback. All catalog state volumes are fresh and blank. They do not import legacy images,
   mount external shares, expose production paths or attach host devices.
 - A halted VM matching declared CPU/memory. Its exec readiness probe runs
-  `/usr/bin/false`. A reconciled halted VM is stopped; its Flux health result
+  `/run/current-system/sw/bin/false`. A reconciled halted VM is stopped; its Flux health result
   must not be interpreted as a running or application-ready guest.
 - Default-deny ingress/egress, an importer-only DNS/public HTTPS exception, and
   private primary-port ingress from the labeled probe namespace or the
@@ -56,25 +57,29 @@ Every populated slot contains real resources, still deliberately inert:
   `app/runtime.sh`. The plan ships `runtimeReady: false`. The shell script itself
   exits 78 as unimplemented even if someone changes that flag.
 
-The cloud-init seed installs only a stable named-NIC DHCP profile, a Python
-loader and systemd units. It installs no application or packages, formats or
-mounts no state disk, and reads no credentials. The service unit invokes the
-loader on every boot of the retained root. It reads the configuration ISO again,
+The [independent public guest entry point](../../../guests/nixos/README.md)
+builds self-contained NixOS guests. Its generation owns virtio DHCP, guest agent,
+firewall, serial diagnostics, loader and systemd units. NoCloud only carries
+public administration keys; the checked-in key list is empty. Guest administration
+has no allowed network-policy peer yet. The guest never formats state disks.
+The service unit invokes the baked loader on every boot of the retained root. It reads the configuration ISO again,
 rejects symlinked directories/files, malformed/duplicate JSON, mismatched service
 identity and any gate other than boolean `true`, and then passes the already
 read script bytes to `sh`. An executable script cannot bypass the gate by being
 on the `noexec` ISO. All virtio serials are unique short hashes, at most 20 bytes.
 The source loader is copied into each owned `app/` directory and embedded in
-its seed; Kustomize never reads files outside that slot.
+its NixOS image; Kustomize never reads files outside that slot. The standalone
+guest contract validates the actual generated systemd graph and exercises staged
+generation updates, failure rollback and interrupted-update recovery.
 
 A future service agent owns its directory and matching disabled host module.
 The shared catalog, generator, templates, registrations and production modules
 remain coordinator-owned. Replace the owned runtime/plan only after designing
 native startup, exact storage ownership/restore, private credential delivery,
 real service readiness and narrowly reviewed peers. Keep `runtimeReady` false
-until those gates are satisfied. Seed/loader changes on an existing retained
-root need an explicit upgrade design; editing first-boot cloud-init alone does
-not update it. Runtime/plan changes are consumed on a later reviewed Git
+until those gates are satisfied. Software/loader changes use the guest's staged
+generation update, independent reconnect and confirmation, with timed rollback;
+editing first-boot NoCloud does not update a retained root. Runtime/plan changes are consumed on a later reviewed Git
 stop/start; the current halted, suspended source does not authorize that step.
 
 Live Flux/CDI reconciliation, VM launch, persistence, identity preservation,
