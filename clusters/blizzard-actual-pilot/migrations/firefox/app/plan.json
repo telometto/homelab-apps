@@ -1,5 +1,9 @@
 {
   "schemaVersion": 1,
+  "guestOS": "nixos",
+  "imageReady": false,
+  "imageStatus": "unpublished",
+  "rootImage": null,
   "serviceId": "firefox",
   "runtimeReady": false,
   "status": "unimplemented-groundwork",
