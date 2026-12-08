@@ -25,6 +25,7 @@ let
     fileset = pkgs.lib.fileset.unions [
       ./.
       ../../clusters/blizzard-actual-pilot
+      ../../guests/nixos
     ];
   };
 in
