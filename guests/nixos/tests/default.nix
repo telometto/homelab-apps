@@ -13,6 +13,8 @@ let
     && c.services.qemuGuest.enable
     && c.services.openssh.settings.PasswordAuthentication == false
     && c.services.openssh.settings.PermitRootLogin == "no"
+    && !c.services.cloud-init.settings.ssh_deletekeys
+    && c.services.cloud-init.settings.ssh_genkeytypes == [ ]
     && c.networking.firewall.enable
     && c.fileSystems."/".device == "/dev/disk/by-label/nixos"
     && !(c ? microvm)
@@ -50,7 +52,10 @@ let
   python = pkgs.python3.withPackages (p: [ p.pyyaml ]);
 in
 {
-  runtime = import ./runtime.nix { inherit pkgs; };
+  runtime = import ./runtime.nix {
+    inherit pkgs;
+    cloudSettings = systems.foundation.config.services.cloud-init.settings;
+  };
   contract =
     assert valid;
     pkgs.runCommand "kubevirt-nixos-guest-contract"
