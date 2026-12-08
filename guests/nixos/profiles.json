@@ -1,0 +1,53 @@
+{
+  "bazarr": {
+    "namespace": "bazarr-preview"
+  },
+  "cross-seed": {
+    "namespace": "cross-seed-preview"
+  },
+  "firefox": {
+    "namespace": "firefox-preview"
+  },
+  "gitea": {
+    "namespace": "gitea-preview"
+  },
+  "immich": {
+    "namespace": "immich-preview"
+  },
+  "jellyfin": {
+    "namespace": "jellyfin-preview"
+  },
+  "matrix-synapse": {
+    "namespace": "matrix-synapse-preview"
+  },
+  "pocket-id": {
+    "namespace": "pocket-id-preview"
+  },
+  "prowlarr": {
+    "namespace": "prowlarr-preview"
+  },
+  "qbittorrent": {
+    "namespace": "qbittorrent-preview"
+  },
+  "radarr": {
+    "namespace": "radarr-preview"
+  },
+  "readarr": {
+    "namespace": "readarr-preview"
+  },
+  "sabnzbd": {
+    "namespace": "sabnzbd-preview"
+  },
+  "searxng": {
+    "namespace": "searx-preview"
+  },
+  "seerr": {
+    "namespace": "seerr-preview"
+  },
+  "sonarr": {
+    "namespace": "sonarr-preview"
+  },
+  "wireguard": {
+    "namespace": "wireguard-preview"
+  }
+}
