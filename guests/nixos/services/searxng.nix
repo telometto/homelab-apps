@@ -10,6 +10,8 @@ in
   kubevirtGuest.runtimeImplemented = true;
   networking.firewall.allowedTCPPorts = [ 8080 ];
   virtualisation.podman.enable = true;
+  # The previous Debian bootstrap enabled AppArmor for its container runtime.
+  security.apparmor.enable = true;
   environment.systemPackages = [
     pkgs.valkey
     pkgs.curl

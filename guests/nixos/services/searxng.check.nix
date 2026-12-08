@@ -24,6 +24,7 @@ in
 assert c.kubevirtGuest.serviceId == "searxng";
 assert c.kubevirtGuest.runtimeImplemented;
 assert c.virtualisation.podman.enable;
+assert c.security.apparmor.enable;
 assert
   pkgs.lib.sort builtins.lessThan c.networking.firewall.allowedTCPPorts == [
     22

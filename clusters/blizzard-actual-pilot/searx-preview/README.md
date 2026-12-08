@@ -102,7 +102,8 @@ No production cutover, backup setup or automatic image update is included.
 ## NixOS conversion acceptance
 
 `guests/nixos/services/searxng.nix` is owned by this independent VM PR. It
-preserves the pinned SearxNG application image, UID/GID 977 container flags,
+retains AppArmor enablement from the earlier bootstrap and preserves the
+pinned SearxNG application image, UID/GID 977 container flags,
 settings/plugins/limiter behavior, per-root signing identity and private HTTP
 readiness. Valkey remains a 128 MiB loopback-only disposable cache. Its generated
 NixOS boot graph and prepare-before-cache-PING ordering are validated by the
