@@ -21,6 +21,8 @@ UID/GID 107, following the [KubeVirt image contract](https://kubevirt.io/user-gu
 Images have no administrative keys, password login or production secrets.
 NoCloud is restricted to initial public SSH key provisioning for `guest-admin`;
 ordinary configuration updates must use a built NixOS generation.
+NoCloud is explicitly forbidden from deleting or generating SSH host keys;
+NixOS/OpenSSH owns them on the retained root, including after reseeding.
 
 Each service ID is baked into its generation. State mounts are opt-in, use
 explicit virtio serials and never format disks. Empty retained volumes require a
