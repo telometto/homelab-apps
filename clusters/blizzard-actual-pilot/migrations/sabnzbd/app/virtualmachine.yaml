@@ -76,6 +76,6 @@ spec:
       readinessProbe:
         exec:
           command:
-          - /usr/bin/false
+          - /run/current-system/sw/bin/false
         initialDelaySeconds: 15
         periodSeconds: 10
