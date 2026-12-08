@@ -35,9 +35,7 @@ metadata:
   namespace: cross-seed-preview
 spec:
   source:
-    registry:
-      url: docker://quay.io/containerdisks/debian@sha256:90b09aed0bbca79adf4ebb2445b548332dee59a600de20038639747526a44ba7
-      pullMethod: node
+    blank: {}
   pvc:
     storageClassName: cross-seed-preview-local
     volumeName: cross-seed-preview-root
