@@ -15,7 +15,6 @@ from unittest import mock
 
 import jsonschema
 import yaml
-
 from test_pilot import ROOT, build
 
 MIGRATIONS = ROOT / "migrations"
@@ -37,10 +36,7 @@ IDS = {
     "sonarr",
     "wireguard",
 }
-IMAGE = (
-    "docker://quay.io/containerdisks/debian@sha256:"
-    "90b09aed0bbca79adf4ebb2445b548332dee59a600de20038639747526a44ba7"
-)
+IMAGE = None  # Unpublished NixOS images cannot fall back to Debian.
 PUBLIC_EXCLUSIONS = {
     "0.0.0.0/8",
     "10.0.0.0/8",
@@ -119,9 +115,7 @@ def check_contract(test, profile, storage, app):
         test.assertEqual(dv["pvc"]["accessModes"], ["ReadWriteOnce"])
         test.assertEqual(
             dv["source"],
-            {"registry": {"url": IMAGE, "pullMethod": "node"}}
-            if disk == "root"
-            else {"blank": {}},
+            {"blank": {}},
         )
     machines = service_objects(app, "VirtualMachine")
     test.assertEqual(len(machines), 1)
@@ -129,7 +123,10 @@ def check_contract(test, profile, storage, app):
     test.assertEqual(vm["spec"]["runStrategy"], "Halted")
     test.assertNotIn("dataVolumeTemplates", vm["spec"])
     guest = vm["spec"]["template"]["spec"]
-    test.assertEqual(guest["readinessProbe"]["exec"], {"command": ["/usr/bin/false"]})
+    test.assertEqual(
+        guest["readinessProbe"]["exec"],
+        {"command": ["/run/current-system/sw/bin/false"]},
+    )
     test.assertNotIn("httpGet", guest["readinessProbe"])
     test.assertEqual(guest["domain"]["cpu"]["cores"], profile["cpu"])
     test.assertEqual(guest["domain"]["memory"]["guest"], f"{profile['memoryMiB']}Mi")
@@ -186,6 +183,10 @@ def check_contract(test, profile, storage, app):
     plan = json.loads(config["plan.json"])
     test.assertEqual(plan["serviceId"], profile["id"])
     test.assertIs(plan["runtimeReady"], False)
+    test.assertEqual(plan["guestOS"], "nixos")
+    test.assertIs(plan["imageReady"], False)
+    test.assertEqual(plan["imageStatus"], "unpublished")
+    test.assertIsNone(plan["rootImage"])
     test.assertEqual(plan["freshDisks"], list(disks))
     test.assertIn("unimplemented", config["runtime.sh"])
     test.assertIn("exit 78", config["runtime.sh"])
@@ -195,19 +196,12 @@ def check_contract(test, profile, storage, app):
     test.assertIs(data["disable_root"], True)
     test.assertNotIn("packages", data)
     test.assertNotIn("mounts", data)
-    files = {f["path"]: f["content"] for f in data["write_files"]}
+    test.assertNotIn("write_files", data)
+    test.assertNotIn("runcmd", data)
     test.assertEqual(
-        files["/usr/local/lib/kubevirt-groundwork/loader.py"],
-        (MIGRATIONS / "templates/loader.py").read_text(),
+        data["users"],
+        [{"name": "guest-admin", "lock_passwd": True, "ssh_authorized_keys": []}],
     )
-    test.assertIn("Name=enp1s0", files["/etc/systemd/network/05-groundwork.network"])
-    test.assertIn("DHCP=yes", files["/etc/systemd/network/05-groundwork.network"])
-    runtime_unit = files["/etc/systemd/system/kubevirt-groundwork.service"]
-    test.assertIn(f" --service {profile['id']}", runtime_unit)
-    test.assertIn("WantedBy=multi-user.target", runtime_unit)
-    mount = next(c for p, c in files.items() if p.endswith(".mount"))
-    test.assertIn("Options=ro,nodev,nosuid,noexec", mount)
-    test.assertIn("virtio-" + config_disk["serial"], mount)
     service = service_objects(app, "Service")[0]["spec"]
     test.assertEqual(set(service), {"type", "selector", "ports"})
     test.assertEqual(service["type"], "ClusterIP")
@@ -441,7 +435,9 @@ class GroundworkManifestTests(unittest.TestCase):
     def test_catalog_contains_exactly_the_reviewed_fleet(self):
         self.assertEqual(set(self.profiles), IDS)
         self.assertEqual(self.catalog["schemaVersion"], 1)
-        self.assertEqual(self.catalog["rootImage"], IMAGE)
+        self.assertIs(self.catalog["rootImage"], IMAGE)
+        self.assertEqual(self.catalog["guestOS"], "nixos")
+        self.assertEqual(self.catalog["imageStatus"], "unpublished")
         self.assertEqual(self.profiles["seerr"]["legacyVm"], "overseerr")
         for profile in self.profiles.values():
             self.assertEqual(profile["namespace"], profile["id"] + "-preview")
@@ -450,7 +446,7 @@ class GroundworkManifestTests(unittest.TestCase):
         # This is the byte-for-byte shared host/app catalog receipt.
         self.assertEqual(
             hashlib.sha256((MIGRATIONS / "catalog.json").read_bytes()).hexdigest(),
-            "8885f6c96fb46f1e7a2f30ad54cdea2cd3be8e2ce7f6b66fe3c493f7c357616e",
+            "ef404d9b0b746cae77e41852956632005065024e8b9eb2c4de87a340e2fb83f9",
         )
 
     def test_reservations_build_and_have_one_suspended_pair_per_service(self):
@@ -610,30 +606,31 @@ class GroundworkManifestTests(unittest.TestCase):
                     )
         result = subprocess.run(
             ["actual-pilot-cel-check"],
+            check=False,
             input=json.dumps(cases),
             text=True,
             capture_output=True,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_guest_units_form_a_per_boot_graph_without_cloud_init_cycle(self):
-        from test_recovery import verify_guest_units
-
-        seed = service_objects(self.generated["matrix-synapse"][1], "Secret")[0]
-        files = {
-            f["path"]: f["content"]
-            for f in yaml.safe_load(base64.b64decode(seed["data"]["userdata"]))[
-                "write_files"
-            ]
-        }
-        units = [
-            p.rsplit("/", 1)[1] for p in files if p.startswith("/etc/systemd/system/")
-        ]
-        verify_guest_units(
-            files,
-            ["kubevirt-groundwork.service"]
-            + [n for n in units if n != "kubevirt-groundwork.service"],
+    def test_baked_nixos_loader_matches_the_exercised_refusal_contract(self):
+        source = Path(__file__).parents[2] / "guests/nixos/scripts/loader.py"
+        self.assertEqual(
+            source.read_bytes(), (MIGRATIONS / "templates/loader.py").read_bytes()
         )
+
+    def test_nocloud_never_installs_or_updates_software(self):
+        for service, (_, app) in self.generated.items():
+            with self.subTest(service=service):
+                seed = service_objects(app, "Secret")[0]
+                data = yaml.safe_load(base64.b64decode(seed["data"]["userdata"]))
+                self.assertEqual(set(data), {"disable_root", "ssh_pwauth", "users"})
+                self.assertEqual(
+                    (MIGRATIONS / service / "app/loader.py").read_text()
+                    if (MIGRATIONS / service / "app/loader.py").exists()
+                    else (MIGRATIONS / "templates/loader.py").read_text(),
+                    (MIGRATIONS / "templates/loader.py").read_text(),
+                )
 
     def test_unsafe_manifest_mutations_are_detected(self):
         profile = self.profiles["matrix-synapse"]
@@ -657,12 +654,15 @@ class GroundworkManifestTests(unittest.TestCase):
             ].update(
                 path="/flash/enc/vms/kubevirt-pilot/matrix-synapse-preview/../gitea-preview/root"
             ),
-            "unpinned import": lambda s, a: next(
-                d
-                for d in objects(s, a, "DataVolume")
-                if "registry" in d["spec"]["source"]
-            )["spec"]["source"]["registry"].update(
-                url="docker://quay.io/containerdisks/debian:latest"
+            "unreviewed root image": lambda s, a: objects(s, a, "DataVolume")[0][
+                "spec"
+            ].update(
+                source={
+                    "registry": {
+                        "url": "docker://example.invalid/nixos:latest",
+                        "pullMethod": "node",
+                    }
+                }
             ),
             "serial collision": lambda s, a: objects(s, a, "VirtualMachine")[0]["spec"][
                 "template"
@@ -803,9 +803,9 @@ class GroundworkManifestTests(unittest.TestCase):
                 with (
                     self.subTest(mutation=name),
                     mock.patch.object(self.generator, "MIGRATIONS", root),
+                    self.assertRaises(ValueError),
                 ):
-                    with self.assertRaises(ValueError):
-                        self.generator.catalog()
+                    self.generator.catalog()
 
 
 if __name__ == "__main__":
