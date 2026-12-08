@@ -16,8 +16,13 @@ preview. No guest application, legacy disk, external share or host device is
 installed or attached here. Fresh blank disks mirror declared budgets, not
 measured use. Backups remain deferred to the later rsync.net design.
 
-Config changes are read on the next reviewed Git stop/start of the retained
-root. The first-boot seed installs only the loader, stable NIC profile and units;
-future loader/seed changes require an explicit retained-root upgrade design.
+The guest OS is NixOS. No NixOS image is published or pinned yet; the root
+DataVolume is deliberately blank, `imageReady` is false, and this VM cannot
+boot an application. Keep both layers suspended and the VM halted. Never use
+a Debian fallback or make up an image digest. Build the owned generation via
+`guests/nixos` and review/pin its published container disk before live testing.
+NoCloud carries only public-key administration input; software, networking
+and units belong to the NixOS generation. Retained-root changes use the staged
+generation update/confirmation/rollback workflow in `guests/nixos/README.md`.
 Native TCP port-forward cannot forward the WireGuard UDP port; any UDP test
 transport and gateway/leak acceptance must be reviewed separately.
