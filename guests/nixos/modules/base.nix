@@ -120,6 +120,9 @@ in
           ssh_pwauth = false;
           disable_root = true;
           preserve_hostname = true;
+          # NoCloud provisions public user keys; NixOS owns retained host keys.
+          ssh_deletekeys = false;
+          ssh_genkeytypes = [ ];
         };
       };
       resolved.enable = true;
