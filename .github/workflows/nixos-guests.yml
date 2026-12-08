@@ -14,12 +14,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: cachix/install-nix-action@v32.1.0
-      - name: Check guest profiles and retained-root update failures
-        run: nix-build guests/nixos -A checks.contract --no-out-link
+      - name: Check guest profiles, owned services and disposable update recovery
+        run: nix-build guests/nixos -A checks --no-out-link
       - name: Build the minimal guest generation
         run: nix-build guests/nixos -A generations.foundation --no-out-link
-      - name: Exercise updates and interrupted recovery in a disposable guest
-        run: nix-build guests/nixos -A checks.runtime --no-out-link
   image:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04

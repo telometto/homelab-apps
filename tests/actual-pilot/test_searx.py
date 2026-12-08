@@ -11,7 +11,6 @@ import unittest
 from pathlib import Path
 
 import yaml
-
 from test_pilot import ROOT, build
 
 PREVIEW = ROOT / "searx-preview"
@@ -58,8 +57,12 @@ class SearxManifestTests(unittest.TestCase):
             pv["spec"]["claimRef"],
             {"namespace": "searx-preview", "name": dv["metadata"]["name"]},
         )
-        self.assertEqual(dv["spec"]["source"]["registry"]["pullMethod"], "node")
-        self.assertIn("@sha256:", dv["spec"]["source"]["registry"]["url"])
+        self.assertEqual(dv["spec"]["source"], {"blank": {}})
+        pin = json.loads((PREVIEW / "pins.json").read_text())["base"]
+        self.assertEqual(pin["distribution"], "NixOS")
+        self.assertIsNone(pin["reference"])
+        self.assertIs(pin["imageReady"], False)
+        self.assertEqual(pin["imageStatus"], "unpublished")
 
     def test_vm_uses_config_iso_and_exposes_only_private_http(self):
         objects = self.resources("app")
@@ -160,40 +163,12 @@ class SearxManifestTests(unittest.TestCase):
         data = yaml.safe_load(base64.b64decode(seed["data"]["userdata"]))
         self.assertFalse(data["ssh_pwauth"])
         self.assertTrue(data["disable_root"])
-        files = {f["path"]: f["content"] for f in data["write_files"]}
-        for name in ("bootstrap.sh", "runner.py"):
-            self.assertEqual(
-                files[f"/usr/local/lib/searx-preview/{name}"],
-                (PREVIEW / "guest" / name).read_text(),
-            )
-        self.assertIn(
-            "Name=enp1s0", files["/etc/systemd/network/05-searx-preview.network"]
-        )
-        self.assertIn(
-            "Options=ro,nodev,nosuid,noexec",
-            files["/etc/systemd/system/run-searx\\x2dpreview\\x2dconfig.mount"],
-        )
-        self.assertIn("bind 127.0.0.1", files["/etc/searx-preview/valkey.conf"])
-        self.assertNotIn(
-            "After=searx-preview-bootstrap.service",
-            files["/etc/systemd/system/searx-preview.service"],
-        )
-
-    def test_enabled_guest_services_have_no_startup_cycle(self):
-        from test_recovery import verify_guest_units
-
-        self.assertTrue((PREVIEW / "app/user-data.yaml").is_file())
-        files = {
-            f["path"]: f["content"]
-            for f in yaml.safe_load((PREVIEW / "app/user-data.yaml").read_text())[
-                "write_files"
-            ]
-        }
-        names = [p.name for p in (PREVIEW / "guest/units").iterdir()]
-        verify_guest_units(
-            files,
-            ["searx-preview.service"]
-            + [n for n in names if n != "searx-preview.service"],
+        self.assertNotIn("write_files", data)
+        self.assertNotIn("runcmd", data)
+        self.assertNotIn("packages", data)
+        self.assertEqual(
+            data["users"],
+            [{"name": "guest-admin", "lock_passwd": True, "ssh_authorized_keys": []}],
         )
 
     def test_machine_readiness_uses_health_endpoint_and_cache_is_gated(self):
@@ -204,14 +179,9 @@ class SearxManifestTests(unittest.TestCase):
             vm["spec"]["template"]["spec"]["readinessProbe"]["httpGet"]["path"],
             "/healthz",
         )
-        self.assertIn(
-            "http://127.0.0.1:8080/healthz",
-            (PREVIEW / "guest/bootstrap.sh").read_text(),
-        )
-        unit = (PREVIEW / "guest/units/searx-preview.service").read_text()
-        setup = [line for line in unit.splitlines() if line.startswith("ExecStartPre=")]
-        self.assertTrue(setup[0].endswith("runner.py prepare"))
-        self.assertTrue(setup[-1].endswith("runner.py wait-cache"))
+        self.assertEqual(vm["spec"]["runStrategy"], "Always")
+        # The generated native unit graph and prepare/wait-cache ordering are
+        # checked against the evaluated NixOS module by checks.searxng.
 
     def test_seed_matches_canonical_files_and_reference_namespaces_have_two_vms(self):
         path = PREVIEW / "guest/render.py"

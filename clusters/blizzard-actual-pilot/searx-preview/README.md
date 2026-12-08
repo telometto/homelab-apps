@@ -3,7 +3,7 @@
 Both `pilot-searx-storage` and `pilot-searx` are **suspended**. Publishing these
 files starts no importer or VM. Host disk preparation is a separate, disabled
 Nix declaration on `dev/kubevirt-searxng` in telometto/nix-config, stacked on
-`dev/kubevirt-base`. See that repository's `docs/searx-kubevirt-preview.md` for
+`dev-kubevirt`. See that repository's `docs/searx-kubevirt-preview.md` for
 the reviewed rollout gates. Production Searx and its public route are unchanged.
 
 ## Storage and lifecycle
@@ -11,7 +11,10 @@ the reviewed rollout gates. Production Searx and its public route are unchanged.
 - Namespace / VM: `searx-preview`; one core and 2 GiB guest memory.
 - Retained root PV/PVC/DataVolume: `searx-preview-root`, 20 GiB, separate local
   directory `/flash/enc/vms/kubevirt-pilot/searx-preview/root` on Blizzard.
-- Same immutable Debian base and CDI node import as Actual; no scratch PVC.
+- Self-contained NixOS guest from `guests/nixos -A images.searxng`; its OCI
+  publication/digest is still pending. `pins.json` records `imageReady: false`.
+  The prospective root is deliberately blank until publication/pinning; never
+  resume storage/app layers in this state. Actual's historical guest is unchanged.
 - Storage owns default-deny/importer policies and can import with the application
   still suspended. The app layer depends on storage and KubeVirt.
 - ClusterIP TCP 8080 only. No Ingress, NodePort, public route or exposed cache.
@@ -32,7 +35,7 @@ ssh -t -o ExitOnForwardFailure=yes \
 ```
 
 Ingress permits the probe namespace and only pods labelled `kubevirt.io=virt-api`
-in namespace `kubevirt`. DNS and public TCP 80/443 are allowed for package/image
+in namespace `kubevirt`. DNS and public TCP 80/443 are allowed for image
 fetches, searches and image proxy requests. Private networks, tailnet ranges,
 loopback and metadata addresses remain excluded. No private application APIs are
 opened to this preview.
@@ -53,8 +56,12 @@ commit `runStrategy: Always`. Verify a visible setting change and reversal with
 the same root/PVC/identity metadata. Exercise a separately tested pinned image
 update/reversal before accepting application management. Cached starts use no
 registry request; first installation and a missing image require network access.
-The bootstrap/runner and Debian OS are installed on first boot; cloud-init edits
-do not update an already initialized root.
+The NixOS generation installs Podman, Valkey, virtio DHCP, firewall, guest
+agent and the runner/units declaratively. NoCloud carries only initial public
+administration keys (the committed list is empty); it installs no software.
+Guest OS/runner changes use the independent staged generation workflow in
+`guests/nixos/README.md`. A confirmed OS rollback preserves the retained root
+and does not undo settings/image changes on the configuration ISO.
 
 The pinned image supports the existing engine preferences/weights. Old plugin
 names map to supported `searx.plugins.*.SXNGPlugin` classes. Hostname replace and
@@ -69,10 +76,12 @@ boot, a bounded loopback Valkey PING gate prevents SearxNG's one-shot limiter
 initialization from silently starting without a ready cache. Live acceptance
 checks browser/search behavior and active bot rejection separately from health.
 
-After changing files in `guest/`, regenerate the public seed:
+Build and check the owned guest software independently of the host:
 
 ```bash
-nix-shell tests/actual-pilot --run 'python clusters/blizzard-actual-pilot/searx-preview/guest/render.py'
+nix-build guests/nixos -A checks.searxng --no-out-link
+nix-build guests/nixos -A generations.searxng --no-out-link
+nix-build guests/nixos -A images.searxng --no-out-link
 nix-build tests/actual-pilot --no-out-link
 ```
 
@@ -89,3 +98,22 @@ Suspension alone does not stop a running VM. Keep its PV/PVC/namespace and host
 directory: prune is false and the PV uses Retain. Roll back image/settings through
 Git and a controlled stop/start. Keep production Searx as rollback throughout.
 No production cutover, backup setup or automatic image update is included.
+
+## NixOS conversion acceptance
+
+`guests/nixos/services/searxng.nix` is owned by this independent VM PR. It
+preserves the pinned SearxNG application image, UID/GID 977 container flags,
+settings/plugins/limiter behavior, per-root signing identity and private HTTP
+readiness. Valkey remains a 128 MiB loopback-only disposable cache. Its generated
+NixOS boot graph and prepare-before-cache-PING ordering are validated by the
+owned `checks.searxng`; settings/pin reversal and offline cached starts retain
+the runner fixtures. Debian bootstrap/apt/UFW/unattended-upgrade provisioning and
+cloud-init-installed units are removed.
+
+No live conversion is performed. This source cannot boot a preview until an
+actual published NixOS OCI digest replaces the blank root in a reviewed change.
+An earlier Debian preview root must never be silently reused as NixOS; inspect
+and agree its retained-root/identity disposition before a future live test,
+without deleting it. The root PV/PVC path, serials, Always strategy, suspended
+layers, private HTTP/egress policies and production Searx stay as reviewed.
+See `docs/nixos-guest-decisions.md` for registry/admin choices and the live gate.

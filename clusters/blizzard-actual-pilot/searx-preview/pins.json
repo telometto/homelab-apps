@@ -7,9 +7,11 @@
     "sourceSettingsSha256": "13c09c2f4a80d92efceaa1b30608064bfe5717abc86fd668afffb1cf0e1d0e34"
   },
   "base": {
-    "reference": "quay.io/containerdisks/debian@sha256:90b09aed0bbca79adf4ebb2445b548332dee59a600de20038639747526a44ba7",
-    "distribution": "Debian 13 (trixie)",
-    "pullMethod": "node"
+    "reference": null,
+    "distribution": "NixOS",
+    "buildProfile": "guests/nixos -A images.searxng",
+    "imageStatus": "unpublished",
+    "imageReady": false
   },
   "sources": [
     "https://github.com/searxng/searxng/tree/a7163d091037cae586c444b05f22ecca162bb492",

@@ -70,16 +70,16 @@ def prepare(config=CONFIG, state=STATE, uid=977, gid=977):
     return image
 
 
-def ensure_image(image, podman="/usr/bin/podman"):
+def ensure_image(image, podman="/run/current-system/sw/bin/podman"):
     cached = subprocess.run([podman, "image", "exists", image], check=False, timeout=20)
     if cached.returncode == 1:
-        # Debian 13's Podman 5.4 supports plain pull; cached starts stay offline.
+        # Use the pinned NixOS Podman; cached starts stay offline.
         subprocess.run([podman, "pull", image], check=True, timeout=300)
     elif cached.returncode != 0:
         cached.check_returncode()
 
 
-def wait_cache(cli="/usr/bin/valkey-cli", attempts=30, delay=1):
+def wait_cache(cli="/run/current-system/sw/bin/valkey-cli", attempts=30, delay=1):
     # SearxNG initializes the limiter once and otherwise starts without it.
     # Type=simple/After alone cannot establish that Valkey is accepting PINGs.
     for attempt in range(attempts):
@@ -102,7 +102,7 @@ def wait_cache(cli="/usr/bin/valkey-cli", attempts=30, delay=1):
 
 def run_command(image, state=STATE):
     return [
-        "/usr/bin/podman",
+        "/run/current-system/sw/bin/podman",
         "run",
         "--rm",
         "--replace",
